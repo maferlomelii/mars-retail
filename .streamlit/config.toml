@@ -1,21 +1,21 @@
-# Tema de marca: Mars (prototipo Reto Tec)
+# Tema: mismos colores del Power BI del equipo
 [theme]
 base = "light"
-primaryColor = "#F0145A"
-backgroundColor = "#F4F6FF"
-secondaryBackgroundColor = "#E8ECFB"
-textColor = "#0A0A5C"
+primaryColor = "#0000A0"
+backgroundColor = "#F2F3FA"
+secondaryBackgroundColor = "#E6E8F7"
+textColor = "#0B0B45"
 linkColor = "#0000A0"
 baseRadius = "large"
 font = "DM Sans:https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap"
 headingFont = "Outfit:https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&display=swap"
-headingFontWeights = [800, 700, 700, 700, 600, 600]
+headingFontWeights = [800, 800, 700, 700, 600, 600]
 
 [theme.sidebar]
 backgroundColor = "#0000A0"
 secondaryBackgroundColor = "#1A1AB0"
 textColor = "#FFFFFF"
-primaryColor = "#F0145A"
+primaryColor = "#FFDC00"
 
 [server]
 maxUploadSize = 100
