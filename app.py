@@ -340,12 +340,17 @@ def pagina_direccion():
     bloque_briefing("Dirección", d, cad)
     riesgos_alertas(d)
     seccion("✅ Decisiones del periodo")
-    st.dataframe(d["decisiones"], hide_index=True, width="stretch")
-    with st.expander("Todas las acciones del plan, sumadas"):
-        tabla_acciones(d["acciones"])
+    cols = st.columns(len(d["decisiones"]))
+    for i, (r, col) in enumerate(zip(d["decisiones"].to_dict("records"), cols), start=1):
+        col.markdown(f"<div class='kpi' style='border-top:6px solid {C['amarillo']}'><div class='n'>Decisión {i}</div>"
+                     f"<div style='font-weight:800;font-size:1.12rem;color:{C['oscuro']};margin:4px 0 8px'>{r['Decisión']}</div>"
+                     f"<div style='font-weight:700;color:{C['azul']};margin-bottom:8px'>{r['Impacto']}</div>"
+                     f"<div class='m'><b>Dónde:</b> {r['Dónde se concentra']}</div>"
+                     f"<div class='m' style='margin-top:6px'><b>Quién:</b> {r['Responsable']}</div>"
+                     f"<div class='m' style='margin-top:6px'>➜ Lista completa en <b>{r['Detalle en']}</b></div></div>", unsafe_allow_html=True)
+    st.write("")
     estrategias(d)
-    st.download_button("⬇️ Descargar decisiones y acciones (Excel)", a_excel({"Decisiones": d["decisiones"], "Acciones": d["acciones"]}),
-                       f"Mars_Direccion_{cad}.xlsx")
+    st.download_button("⬇️ Descargar decisiones (Excel)", a_excel({"Decisiones": d["decisiones"]}), f"Mars_Direccion_{cad}.xlsx")
 
 
 def pagina_regional():
@@ -370,8 +375,24 @@ def pagina_regional():
     st.dataframe(pe.drop(columns="valor"), hide_index=True, width="stretch", column_config={
         "Venta perdida/sem": st.column_config.NumberColumn(format="$%,.0f"), "Dinero parado": st.column_config.NumberColumn(format="$%,.0f"),
         "Cubren sus visitas": st.column_config.ProgressColumn(min_value=0, max_value=1, format="percent")})
+    seccion("📋 Lista para ejecutar: tienda por tienda")
+    L = d["lista"]
+    a, b, c = st.columns([1.6, 1.2, 1])
+    acciones_sel = a.multiselect("Acción", motor.ACCIONES_ORDEN[:4], default=["Surtir primero", "Frenar el siguiente envío"], key="lst_acc")
+    cad_sel = b.selectbox("Cadena", ["Todas"] + B.cadenas, key="lst_cad")
+    solo_a = c.toggle("Solo tiendas que no pueden fallar (A)", key="lst_a")
+    if acciones_sel:
+        L = L[L["Acción"].isin(acciones_sel)]
+    if cad_sel != "Todas":
+        L = L[L["Cadena"] == cad_sel]
+    if solo_a:
+        L = L[L["Clase"] == "A"]
+    st.write(f"**{len(L):,} renglones** en {L['Tienda'].nunique():,} tiendas · de lo que más vale a lo que menos")
+    st.dataframe(L.drop(columns="_valor").head(500), hide_index=True, width="stretch", height=420, column_config={
+        "Venta perdida/sem": st.column_config.NumberColumn(format="$%,.0f"), "Producto de más": st.column_config.NumberColumn(format="$%,.0f")})
     estrategias(d)
-    st.download_button("⬇️ Descargar plan regional (Excel)", a_excel({"Acciones": d["acciones"], "Por ejecutivo": pe}), f"Mars_Regional_{reg}.xlsx")
+    st.download_button("⬇️ Descargar plan regional (Excel)",
+                       a_excel({"Lista para ejecutar": L.drop(columns="_valor"), "Por ejecutivo": pe, "Resumen": d["acciones"]}), f"Mars_Regional_{reg}.xlsx")
 
 
 def pagina_operacion():

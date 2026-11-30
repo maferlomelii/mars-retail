@@ -173,20 +173,40 @@ def direccion(B: Base, cadena=None) -> dict:
                       f"37 % de la venta de Walmart ya no viene en el reporte de Mars (cálculo del equipo) y {pct(sigue)} de sus agotados siguen agotados a la semana siguiente. "
                       "Las decisiones sobre Walmart se toman con datos incompletos.", 0, "Alta: comparación entre semanas de la base"))
 
-    # Decisiones del periodo (acciones de Dirección)
+    # Decisiones del periodo: corto, pero con DÓNDE se concentra cada una (2 o 3 nombres)
     acc = []
+    tp_ = tp.assign(_cambio=tp["gsv_plan_envio"] - tp["gsv_igual_envio"])
+    porcad = tp_.groupby("cadena")["_cambio"].apply(lambda x: x.abs().sum()).sort_values(ascending=False)
+    donde1 = []
+    for cad_ in porcad[porcad > 0].head(2).index:
+        g_ = tp_[tp_["cadena"] == cad_].groupby("producto")["_cambio"].sum()
+        g_ = g_.reindex(g_.abs().sort_values(ascending=False).index).head(2)
+        donde1.append(f"{cad_}: " + ", ".join(f"{'frenar' if v < 0 else 'surtir'} {p_}" for p_, v in g_.items() if abs(v) > 0))
+    d_inv, d_vp = K["igual_inv"] - K["plan_inv"], K["igual_vp"] - K["plan_vp"]
+    imp1 = (f"Inventario {'−' if d_inv >= 0 else '+'}{dinero(abs(d_inv))} · venta perdida −{dinero(d_vp)} (13 sem)")
     acc.append({"Decisión": "Mandar a cada tienda solo lo que vende (plan de envíos)", "Responsable": "Dirección comercial + CPFR",
-                "Impacto": f"Inventario −{dinero(K['igual_inv'] - K['plan_inv'])} · venta perdida −{dinero(K['igual_vp'] - K['plan_vp'])} (13 sem)",
-                "_v": (K["igual_inv"] - K["plan_inv"]) + (K["igual_vp"] - K["plan_vp"])})
+                "Impacto": imp1, "Dónde se concentra": " · ".join(donde1) or "—", "Detalle en": "CPFR",
+                "_v": abs(d_inv) + d_vp})
+    fa = faltA.join(B.ti[["regional", "nombre"]].rename(columns={"regional": "_reg"}), on="tienda_id")
+    porreg = fa.groupby("_reg")["gsv_venta_perdida_semana"].sum().sort_values(ascending=False)
+    portienda = fa.groupby("nombre")["gsv_venta_perdida_semana"].sum().sort_values(ascending=False)
+    regs_ = [r for r in porreg.index if not str(r).startswith("Sin ruteo")][:2]
+    donde2 = " y ".join(regs_) or "tiendas sin ruteo"
+    if len(portienda):
+        donde2 += f"; la más urgente: {portienda.index[0]} ({dinero(portienda.iloc[0])}/sem)"
     acc.append({"Decisión": "Surtir primero en tiendas que no pueden fallar", "Responsable": "Gerentes regionales",
                 "Impacto": f"{faltA['tienda_id'].nunique()} tiendas A · {dinero(faltA['gsv_venta_perdida_semana'].sum())}/semana",
+                "Dónde se concentra": donde2 if len(fa) else "—", "Detalle en": "Regional",
                 "_v": faltA["gsv_venta_perdida_semana"].sum() * 13})
     cand = B.ti[B.ti["candidata_a_promotor"] != "No"]
     if cadena:
         cand = cand[cand["cadena"] == cadena]
+    de_paso = (cand["candidata_a_promotor"] == "De paso de una ruta").sum()
+    porreg3 = cand.groupby("regional_cercano").size().sort_values(ascending=False)
     acc.append({"Decisión": "Dar cobertura de promotor a tiendas candidatas", "Responsable": "Dirección de ventas (Route-to-market)",
-                "Impacto": f"{len(cand)} tiendas ({(cand['candidata_a_promotor'] == 'De paso de una ruta').sum()} quedan de paso de una ruta actual)",
-                "_v": cand["piezas_en_juego"].sum()})
+                "Impacto": f"{len(cand)} tiendas sin promotor",
+                "Dónde se concentra": (f"{de_paso} quedan de paso de una ruta actual; más en {', '.join(porreg3.head(2).index)}" if len(cand) else "—"),
+                "Detalle en": "Regional", "_v": cand["piezas_en_juego"].sum()})
     D = pd.DataFrame(acc).sort_values("_v", ascending=False)
 
     # Alertas
@@ -223,6 +243,19 @@ def direccion(B: Base, cadena=None) -> dict:
                       porc.iloc[0], "Alta"))
     return {"K": K, "todo": todo, "riesgos": ordenar(R), "alertas": ordenar(A), "decisiones": D.drop(columns="_v"),
             "estrategias": ordenar(E), "acciones": tabla_acciones(tp)}
+
+
+def lista_ejecutable(B: Base, tp: pd.DataFrame) -> pd.DataFrame:
+    """Tienda + producto + acción + valor, ordenada por pesos. Es la lista que se manda a quien ejecuta."""
+    a = tp[tp["accion"].isin(ACCIONES_ORDEN[:4])].copy()
+    a["Valor"] = np.where(a["accion"].str.startswith("Surtir"), a["gsv_venta_perdida_semana"] * 13, a["gsv_excedente"])
+    a = a.join(B.ti[["nombre", "clase_de_tienda", "no_puede_fallar"]], on="tienda_id")
+    out = pd.DataFrame({"Tienda": a["nombre"], "Cadena": a["cadena"], "Regional": a["regional"], "Ejecutivo": a["ejecutivo"],
+                        "Clase": a["clase_de_tienda"], "Producto": a["producto"], "Acción": a["accion"],
+                        "Vende/sem (pzs)": a["venta_semana_pzas"].round(1), "Tiene (pzs)": a["inventario_pzas"],
+                        "Siguiente envío plan (pzs)": a["siguiente_envio_plan_pzas"], "Venta perdida/sem": a["gsv_venta_perdida_semana"],
+                        "Producto de más": a["gsv_excedente"], "_valor": a["Valor"]})
+    return out.sort_values("_valor", ascending=False)
 
 
 # ------------------------------------------------------------------ REGIONAL
@@ -308,7 +341,7 @@ def regional(B: Base, reg=None) -> dict:
                       f"Visitar en orden de cercanía (no solo de prioridad) cubre en promedio {pct(rr['parte_que_cubren_las_visitas'].mean())} de lo que está en juego con 10 visitas.",
                       0, "Alta"))
     return {"K": K, "pais": pais, "riesgos": ordenar(R), "alertas": ordenar(A), "estrategias": ordenar(E),
-            "acciones": tabla_acciones(tp), "por_ejecutivo": porej}
+            "acciones": tabla_acciones(tp), "por_ejecutivo": porej, "lista": lista_ejecutable(B, tp)}
 
 
 # ------------------------------------------------------------------ OPERACIÓN
